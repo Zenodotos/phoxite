@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Reformat Code keeps `(new Foo())->m()` when the project names no PHP version**
+  ([#21](https://github.com/samehelhawary/phoxite/issues/21)). With no `languageLevel`
+  setting and no `php` in `composer.json`, the project's level is the latest, and the
+  formatter wrote `new Foo()->m()`, which PHP before 8.4 can't parse. Without a declared
+  version, code is now formatted as for PHP 8.3; a project that declares 8.4 or later
+  still gets the shorter form.
+
 ## 0.16.0 — 2026-12-03
 
 - **A project inside its workspace folder.** An application kept in `backend/` beside its

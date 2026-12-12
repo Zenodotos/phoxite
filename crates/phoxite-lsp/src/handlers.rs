@@ -955,7 +955,7 @@ pub fn format(
         }
         Kind::Blade => {
             use phoxite::blade::format::{BladeFormatOptions, edits, format};
-            let php = Some(doc.engine.as_ref().map_or(phoxite::stubs::PhpVersion::LATEST, |e| e.language_level()));
+            let php = Some(doc.engine.as_ref().map_or(phoxite::format::UNDECLARED_FORMAT_LEVEL, |e| e.format_level()));
             let options =
                 BladeFormatOptions { indent: options.tab_size, use_tabs: !options.insert_spaces, line_width, php };
             Some(match &doc.engine {

@@ -105,6 +105,9 @@ impl fmt::Display for PhpVersion {
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct StubFilter {
     pub version: PhpVersion,
+    /// Whether the project names its version (settings or `composer.json`);
+    /// `false` when `version` is [`PhpVersion::LATEST`] for want of one.
+    pub declared: bool,
     /// [`crate::base::settings::stub_key`]s of the enabled sets; `None` enables all.
     extensions: Option<HashSet<String>>,
 }
@@ -114,20 +117,22 @@ impl StubFilter {
     /// `Zend OPcache`, in any spelling [`crate::base::settings::stub_key`] accepts).
     pub fn new<S: AsRef<str>>(version: PhpVersion, extensions: impl IntoIterator<Item = S>) -> Self {
         let extensions = extensions.into_iter().map(|ext| crate::base::settings::stub_key(ext.as_ref())).collect();
-        Self { version, extensions: Some(extensions) }
+        Self { version, declared: true, extensions: Some(extensions) }
     }
 
     /// Every bundled stub set.
     pub fn all_extensions(version: PhpVersion) -> Self {
-        Self { version, extensions: None }
+        Self { version, declared: true, extensions: None }
     }
 
     /// The project's language level and stub sets from the configuration and
     /// its `composer.json`.
     pub fn from_config(root: &Path, config: &PhpConfig) -> Self {
-        let version =
-            config.language_level(root).and_then(|level| PhpVersion::parse(&level)).unwrap_or(PhpVersion::LATEST);
-        Self::new(version, config.stub_sets(root))
+        let declared = config.language_level(root).and_then(|level| PhpVersion::parse(&level));
+        Self {
+            declared: declared.is_some(),
+            ..Self::new(declared.unwrap_or(PhpVersion::LATEST), config.stub_sets(root))
+        }
     }
 
     /// Whether the stub set (a top-level folder) is enabled.
@@ -137,9 +142,9 @@ impl StubFilter {
 }
 
 impl Default for StubFilter {
-    /// Every stub set at the latest PHP version.
+    /// Every stub set at the latest PHP version, which no project declared.
     fn default() -> Self {
-        Self::all_extensions(PhpVersion::LATEST)
+        Self { declared: false, ..Self::all_extensions(PhpVersion::LATEST) }
     }
 }
 

@@ -185,6 +185,7 @@ fn filter_from_project_config() {
     std::fs::write(tmp.path().join("composer.json"), r#"{"require": {"php": "^8.1", "ext-redis": "*"}}"#).unwrap();
     let filter = StubFilter::from_config(tmp.path(), &PhpConfig::default());
     assert_eq!(filter.version, v("8.1"));
+    assert!(filter.declared);
     assert!(filter.includes_extension("redis") && filter.includes_extension("Zend OPcache"));
     assert!(!filter.includes_extension("swoole"));
     let set = BundledStubs::get().summaries(&filter);
@@ -192,7 +193,9 @@ fn filter_from_project_config() {
     assert!(set.class_like("Redis").is_some());
 
     let empty = tempfile::tempdir().unwrap();
-    assert_eq!(StubFilter::from_config(empty.path(), &PhpConfig::default()).version, PhpVersion::LATEST);
+    let undeclared = StubFilter::from_config(empty.path(), &PhpConfig::default());
+    assert_eq!(undeclared.version, PhpVersion::LATEST);
+    assert!(!undeclared.declared);
 }
 
 const CORE: &str = r#"<?php

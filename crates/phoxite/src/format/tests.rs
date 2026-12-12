@@ -205,3 +205,27 @@ fn the_engine_formats_open_documents_at_the_project_level() {
     project.engine.document_changed(doc, 2, "<?php\n$x = ;\n");
     assert_eq!(project.engine.format(doc, None, &FormatOptions::default()), Some(Vec::new()));
 }
+
+/// Issue #21: a project that names no PHP version (no `require.php` in
+/// `composer.json`) may run PHP below 8.4, so its `(new Foo())->m()` keeps
+/// the parentheses the latest level would drop.
+#[test]
+fn projects_without_a_declared_version_keep_parentheses_around_new() {
+    let project = Project::new(PhpVersion::new(8, 4));
+    project.engine.set_stub_filter(StubFilter::default());
+    assert_eq!(project.engine.language_level(), LATEST);
+    assert_eq!(project.engine.format_level(), UNDECLARED_FORMAT_LEVEL);
+    let doc = DocId(1);
+    let text = "<?php\n\n$lang = (new MeetingService())->getLanguages(1);\n";
+    project.engine.document_opened(doc, &project.root.join("src/Use.php"), 1, text);
+    assert_eq!(project.engine.format(doc, None, &FormatOptions::default()), Some(Vec::new()));
+    // A project that declares PHP 8.4 gets the shorter form.
+    project.engine.set_stub_filter(StubFilter::all_extensions(PhpVersion::new(8, 4)));
+    assert_eq!(project.engine.format_level(), PhpVersion::new(8, 4));
+    let [edit] = project.engine.format(doc, None, &FormatOptions::default()).unwrap().try_into().unwrap();
+    let lines = LineIndex::new(text);
+    let (start, end) = lines.byte_range(edit.range);
+    let mut document = text.to_owned();
+    document.replace_range(start as usize..end as usize, &edit.new_text);
+    assert_eq!(document, "<?php\n\n$lang = new MeetingService()->getLanguages(1);\n");
+}

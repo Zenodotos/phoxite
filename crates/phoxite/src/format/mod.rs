@@ -82,6 +82,11 @@ pub(crate) fn mago_version(version: PhpVersion) -> PHPVersion {
     PHPVersion::new(u32::from(version.major), u32::from(version.minor), 0)
 }
 
+/// The level code is formatted at when the project doesn't name its PHP
+/// version: the newest one whose output every PHP 8 parses the way it was
+/// meant (`(new Foo())->m()` keeps its parentheses).
+pub const UNDECLARED_FORMAT_LEVEL: PhpVersion = PhpVersion::new(8, 3);
+
 /// One replacement in byte offsets of the source, end exclusive.
 #[derive(Clone, Debug, PartialEq, Eq)]
 pub struct ByteEdit {
@@ -166,11 +171,11 @@ pub fn format_edits(
 
 impl PhpEngine {
     /// Reformat Code for an open document, or for the statements and
-    /// members around `range`, at the project's language level. `None` when
-    /// the engine doesn't hold the document.
+    /// members around `range`, at the project's [format level](Self::format_level).
+    /// `None` when the engine doesn't hold the document.
     pub fn format(&self, doc: DocId, range: Option<Range>, options: &FormatOptions) -> Option<Vec<TextEdit>> {
         let parsed = self.parsed_document(doc)?;
-        Some(format_edits(parsed.text(), parsed.line_index(), range, self.language_level(), options))
+        Some(format_edits(parsed.text(), parsed.line_index(), range, self.format_level(), options))
     }
 }
 

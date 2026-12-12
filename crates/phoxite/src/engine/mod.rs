@@ -780,6 +780,15 @@ impl PhpEngine {
         self.shared.stubs.lock().0.version
     }
 
+    /// The language level the formatter prints for: the project's, when it
+    /// names one; else at most [`crate::format::UNDECLARED_FORMAT_LEVEL`], so
+    /// Reformat Code never writes syntax (`new Foo()->m()`, PHP 8.4) that the
+    /// project's PHP may not parse.
+    pub fn format_level(&self) -> crate::stubs::PhpVersion {
+        let stubs = self.shared.stubs.lock();
+        if stubs.0.declared { stubs.0.version } else { stubs.0.version.min(crate::format::UNDECLARED_FORMAT_LEVEL) }
+    }
+
     /// The built-in declarations the project sees (built on first use, which
     /// unpacks and parses the bundled stubs once per process).
     pub fn stubs(&self) -> Arc<StubSet> {
