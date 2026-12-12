@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.1 — 2026-12-12
 
 - **Reformat Code keeps `(new Foo())->m()` when the project names no PHP version**
   ([#21](https://github.com/samehelhawary/phoxite/issues/21)). With no `languageLevel`
