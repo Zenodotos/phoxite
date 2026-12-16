@@ -31,7 +31,9 @@
 //!
 //! [`ProjectLayout::files`] walks the disk; [`ProjectLayout::origin_of`]
 //! answers for one path without walking (watcher batches), with the same
-//! rules except `.gitignore`, which the watcher has already applied.
+//! rules. Editors' watchers don't apply `.gitignore`: a Laravel app writes
+//! its compiled views to the ignored `storage/framework/views` while the
+//! project is edited, and those are not the project's code.
 
 mod autoload;
 pub(crate) mod composer;
@@ -40,6 +42,7 @@ mod tests;
 pub mod walk;
 
 pub use autoload::{AutoloadMap, AutoloadStandard, NamespaceRoot};
+pub use walk::IgnoreRules;
 
 use crate::base::settings::PhpConfig;
 use crate::base::{CancellationToken, IdeError, IdeResult};
@@ -343,13 +346,23 @@ impl ProjectLayout {
 
     /// Why `path` belongs to the project, or `None` when it doesn't. The
     /// project itself wins over a package, and a package over an include path.
-    /// `.gitignore` is not consulted (see the module docs).
     pub fn origin_of(&self, path: &Path) -> Option<Origin> {
+        self.origin_with(path, &mut self.ignore_rules())
+    }
+
+    /// The ignore files of the project walk, for [`origin_with`](Self::origin_with).
+    pub fn ignore_rules(&self) -> IgnoreRules {
+        IgnoreRules::new(&self.root)
+    }
+
+    /// [`origin_of`](Self::origin_of) for one path of a batch, reading each
+    /// ignore file once for the batch.
+    pub fn origin_with(&self, path: &Path, ignores: &mut IgnoreRules) -> Option<Origin> {
         let path = normalize(path);
         if self.is_excluded(&path) {
             return None;
         }
-        if self.in_project_walk(&path) && is_php_path(&path) {
+        if self.in_project_walk(&path) && is_php_path(&path) && !ignores.is_ignored(&path) {
             return Some(Origin::Project);
         }
         self.libraries.iter().filter(|library| library.contains(&path)).map(|library| library.origin.clone()).min()

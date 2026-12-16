@@ -356,6 +356,52 @@ fn include_paths_and_excluded_folders() {
     assert_eq!(layout.origin_of(&root.join("vendor/a/b/src/Keep.php")), None);
 }
 
+/// Editors report the files `.gitignore` leaves out (a Laravel app's
+/// compiled views) like any other: `origin_of` leaves them out as the walk does.
+#[test]
+fn gitignored_files_are_not_the_project() {
+    let tmp = tempfile::tempdir().unwrap();
+    std::fs::create_dir(tmp.path().join(".git")).unwrap();
+    write(
+        tmp.path(),
+        &[
+            (".gitignore", "/vendor\n/bootstrap/cache/*.php\n/ignored/\n"),
+            (".ignore", "/scratch.php\n"),
+            ("app/User.php", PHP),
+            ("bootstrap/app.php", PHP),
+            ("bootstrap/cache/packages.php", PHP),
+            ("storage/framework/views/.gitignore", "*\n!.gitignore\n"),
+            ("storage/framework/views/0a1b2c.php", PHP),
+            ("storage/logs/.gitignore", "*\n!keep.php\n"),
+            ("storage/logs/keep.php", PHP),
+            ("storage/logs/other.php", PHP),
+            ("scratch.php", PHP),
+            // A folder left out can't take a file back.
+            ("ignored/.gitignore", "!again.php\n"),
+            ("ignored/again.php", PHP),
+        ],
+    );
+    let layout = layout(tmp.path(), &[], &[]);
+    assert_eq!(files(&layout, tmp.path()), project(&["app/User.php", "bootstrap/app.php", "storage/logs/keep.php"]));
+    assert_origins_agree(&layout);
+    for ignored in [
+        "bootstrap/cache/packages.php",
+        "storage/framework/views/0a1b2c.php",
+        "storage/logs/other.php",
+        "scratch.php",
+        "ignored/again.php",
+        ".git/hooks/x.php",
+    ] {
+        assert_eq!(layout.origin_of(&tmp.path().join(ignored)), None, "{ignored}");
+    }
+    // A batch reads each ignore file once.
+    let mut rules = layout.ignore_rules();
+    for _ in 0..2 {
+        assert_eq!(layout.origin_with(&tmp.path().join("app/New.php"), &mut rules), Some(Origin::Project));
+        assert_eq!(layout.origin_with(&tmp.path().join("storage/framework/views/9f.php"), &mut rules), None);
+    }
+}
+
 #[test]
 fn from_config_reads_include_paths_and_exclusions() {
     let tmp = tempfile::tempdir().unwrap();

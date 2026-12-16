@@ -1,10 +1,12 @@
 //! Walking a project's files, skipping what `.gitignore` and the excluded
 //! globs leave out.
 
-use std::path::Path;
+use std::collections::HashMap;
+use std::path::{Path, PathBuf};
 use std::sync::Arc;
 
 use globset::{Glob, GlobSet, GlobSetBuilder};
+use ignore::gitignore::{Gitignore, GitignoreBuilder};
 
 /// Excluded-file globs, relative to a base folder. A pattern without `/`
 /// matches at any depth (`node_modules`); a leading `/` anchors it at the base.
@@ -99,4 +101,89 @@ pub fn walk_files(root: &Path, excludes: &[String], visit: impl Fn(&Path) + Send
             ignore::WalkState::Continue
         })
     });
+}
+
+/// What the walk's ignore files leave out (`.ignore`, `.gitignore`,
+/// `.git/info/exclude` and Git's global excludes), asked one path at a time.
+/// Editors report every file their watcher sees, these too: a framework's
+/// compiled templates and caches are written while the project is edited.
+/// The ignore files read are kept: make one for a batch of paths.
+pub struct IgnoreRules {
+    root: PathBuf,
+    /// The repository root (where parent ignore files stop), else `root`.
+    top: PathBuf,
+    /// `.ignore` and `.gitignore` of each folder read so far.
+    dirs: HashMap<PathBuf, [Option<Gitignore>; 2]>,
+    exclude: Option<Gitignore>,
+    global: Option<Gitignore>,
+}
+
+impl IgnoreRules {
+    pub fn new(root: &Path) -> Self {
+        let repo = root.ancestors().find(|d| d.join(".git").exists() || d.join(".jj").exists());
+        let exclude = repo.and_then(|repo| ignore_file(repo, &repo.join(".git").join("info").join("exclude")));
+        let (global, _) = Gitignore::global();
+        Self {
+            root: root.to_path_buf(),
+            top: repo.unwrap_or(root).to_path_buf(),
+            dirs: HashMap::new(),
+            exclude,
+            global: (!global.is_empty()).then_some(global),
+        }
+    }
+
+    /// Whether [`walk_files`] from the root leaves out `path`, a file below
+    /// it: it or one of its folders is ignored, or inside `.git`.
+    pub fn is_ignored(&mut self, path: &Path) -> bool {
+        let Ok(rel) = path.strip_prefix(&self.root) else { return false };
+        let count = rel.components().count();
+        let mut current = self.root.clone();
+        for (i, component) in rel.components().enumerate() {
+            current.push(component);
+            if component.as_os_str() == ".git" || self.ignores(&current, i + 1 < count) {
+                return true;
+            }
+        }
+        false
+    }
+
+    /// Whether the ignore files say `path` itself is ignored. The deepest
+    /// rule of each kind decides for that kind, and `.ignore` beats
+    /// `.gitignore`, which beats the repository's and the global excludes.
+    fn ignores(&mut self, path: &Path, is_dir: bool) -> bool {
+        let mut found: [Option<bool>; 2] = [None, None];
+        for dir in path.ancestors().skip(1) {
+            if !dir.starts_with(&self.top) || found.iter().all(Option::is_some) {
+                break;
+            }
+            let files = self
+                .dirs
+                .entry(dir.to_path_buf())
+                .or_insert_with(|| [ignore_file(dir, &dir.join(".ignore")), ignore_file(dir, &dir.join(".gitignore"))]);
+            for (slot, file) in found.iter_mut().zip(files.iter()) {
+                if slot.is_none() {
+                    *slot = file.as_ref().and_then(|file| decision(file.matched(path, is_dir)));
+                }
+            }
+        }
+        let rest = [&self.exclude, &self.global].into_iter().flatten().map(|file| decision(file.matched(path, is_dir)));
+        found.into_iter().chain(rest).flatten().next().unwrap_or(false)
+    }
+}
+
+/// `Some(true)` for ignored, `Some(false)` for re-included (`!pattern`).
+fn decision<T>(m: ignore::Match<T>) -> Option<bool> {
+    if m.is_none() { None } else { Some(m.is_ignore()) }
+}
+
+/// The rules of the ignore file `file` (relative to `dir`), if it has any.
+fn ignore_file(dir: &Path, file: &Path) -> Option<Gitignore> {
+    if !file.is_file() {
+        return None;
+    }
+    let mut builder = GitignoreBuilder::new(dir);
+    if let Some(e) = builder.add(file) {
+        tracing::debug!("{}: {e}", file.display());
+    }
+    builder.build().ok().filter(|rules| !rules.is_empty())
 }

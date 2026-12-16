@@ -175,6 +175,58 @@ fn applies_watcher_batches() {
     assert!(summary(&f.take_events()).is_empty(), "small batches don't enter dumb mode");
 }
 
+/// A Laravel app compiles a view on each request after its template changed,
+/// into the gitignored `storage/framework/views`: the editor reports it, and
+/// nothing is indexed, dropped or inspected again for it (issue #20).
+#[test]
+fn gitignored_php_files_changing_change_nothing() {
+    let f = Fixture::new();
+    std::fs::create_dir(f.root.join(".git")).unwrap();
+    f.write(".gitignore", "/storage/framework/views/*.php\n/bootstrap/cache/*.php\n");
+    let user = f.write("app/User.php", &class("App\\User"));
+    let engine = f.open();
+    assert_eq!(engine.status().files, 1);
+    let before = engine.modification_count();
+
+    let view = f.write("storage/framework/views/0a1b2c.php", &class("Compiled\\View"));
+    let cache = f.write("bootstrap/cache/packages.php", "<?php return [];\n");
+    engine.files_changed(&[view.clone(), cache], &[]);
+    assert!(engine.wait_idle(WAIT));
+    assert!(!has_class(&engine, "Compiled\\View"));
+    assert_eq!(engine.status().files, 1);
+    assert_eq!(engine.modification_count(), before, "an ignored file drops no cache");
+
+    // Removed again (the app clears its views): nothing either.
+    std::fs::remove_file(&view).unwrap();
+    engine.files_changed(&[], &[view]);
+    assert!(engine.wait_idle(WAIT));
+    assert_eq!(engine.status().files, 1);
+
+    // A project file touched without a change re-inspects nothing.
+    std::fs::write(&user, class("App\\User")).unwrap();
+    let before = engine.modification_count();
+    engine.files_changed(std::slice::from_ref(&user), &[]);
+    assert!(engine.wait_idle(WAIT));
+    assert!(has_class(&engine, "App\\User"));
+    assert!(engine.modification_count() <= before + 1, "only the batch's own bump");
+}
+
+#[test]
+fn files_ignored_after_they_were_indexed_are_dropped() {
+    let f = Fixture::new();
+    std::fs::create_dir(f.root.join(".git")).unwrap();
+    f.write("app/User.php", &class("App\\User"));
+    let old = f.write("legacy/Old.php", &class("Legacy\\Old"));
+    let engine = f.open();
+    assert!(has_class(&engine, "Legacy\\Old"));
+
+    f.write(".gitignore", "/legacy/\n");
+    engine.files_changed(&[old], &[]);
+    assert!(engine.wait_idle(WAIT));
+    assert!(!has_class(&engine, "Legacy\\Old"));
+    assert_eq!(engine.status().files, 1);
+}
+
 #[test]
 fn layout_changes_rescan() {
     let f = Fixture::new();

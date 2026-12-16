@@ -1,5 +1,16 @@
 # Changelog
 
+## Unreleased
+
+- **Files `.gitignore` leaves out no longer keep the server busy**
+  ([#20](https://github.com/samehelhawary/phoxite/issues/20)). Editors report every PHP
+  file their watcher sees, and the server took those `.gitignore` leaves out for the
+  project's own: a running Laravel app writing its compiled views to
+  `storage/framework/views` had each one indexed, every cache dropped and every open file
+  inspected again. Such files are now left out as the project walk leaves them out, and a
+  change that touches nothing indexed (or a file written with the same content) drops no
+  cache and inspects nothing again.
+
 ## 0.16.1 — 2026-12-12
 
 - **Reformat Code keeps `(new Foo())->m()` when the project names no PHP version**

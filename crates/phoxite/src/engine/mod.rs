@@ -833,6 +833,12 @@ impl PhpEngine {
     /// A watcher batch: files created or modified, and files or folders
     /// removed. Paths that can't matter (other languages) are dropped here.
     pub fn files_changed(&self, changed: &[PathBuf], removed: &[PathBuf]) {
+        // PHP files the project walk leaves out for `.gitignore` (a Laravel
+        // app's compiled views, written on every request after a template
+        // changed): nothing reads them, so no cache is dropped for them. The
+        // worker still drops one that was indexed before it was ignored.
+        let (ignored, changed) = self.split_ignored(changed);
+        let changed = changed.as_slice();
         if !changed.is_empty() || !removed.is_empty() {
             // Files were written, created or removed: folders are listed
             // again, and the parts read from these files are read again.
@@ -911,6 +917,10 @@ impl PhpEngine {
         // extension; the worker checks it against the indexed files.
         let removed: Vec<PathBuf> = removed.iter().map(|p| normalize(p)).collect();
         if changed.is_empty() && removed.is_empty() {
+            if !ignored.is_empty() {
+                self.shared.queue.lock().changed.extend(ignored);
+                self.shared.wake.notify_all();
+            }
             return;
         }
         // An editor saving an open document: the engine already answers from
@@ -935,13 +945,28 @@ impl PhpEngine {
                 q.changed.remove(&p);
                 q.removed.insert(p);
             }
-            for p in changed {
+            for p in changed.into_iter().chain(ignored) {
                 q.removed.remove(&p);
                 q.changed.insert(p);
             }
         }
         drop(q);
         self.shared.wake.notify_all();
+    }
+
+    /// `changed` split into the PHP files `.gitignore` leaves out of the
+    /// project (normalized), and the rest.
+    fn split_ignored(&self, changed: &[PathBuf]) -> (Vec<PathBuf>, Vec<PathBuf>) {
+        let layout = self.shared.layout.read();
+        let Some(layout) = layout.as_ref() else { return (Vec::new(), changed.to_vec()) };
+        let mut rules = layout.ignore_rules();
+        let (ignored, rest): (Vec<PathBuf>, Vec<PathBuf>) = changed.iter().cloned().partition(|path| {
+            is_php_path(path)
+                && layout.origin_with(path, &mut rules).is_none()
+                && rules.is_ignored(&normalize(path))
+                && !path.is_dir()
+        });
+        (ignored.iter().map(|path| normalize(path)).collect(), rest)
     }
 
     // ---------------------------------------------------------- documents
@@ -2624,18 +2649,20 @@ impl Shared {
         let Some(index) = index else {
             // Inactive (or failed before the index opened): a PHP file of the
             // project appearing starts the engine.
-            if changed.iter().any(|p| layout.origin_of(p).is_some()) {
+            let mut rules = layout.ignore_rules();
+            if changed.iter().any(|p| layout.origin_with(p, &mut rules).is_some()) {
                 return self.scan();
             }
             return Ok(());
         };
+        let mut rules = layout.ignore_rules();
         let mut update = Vec::new();
         let mut drop = Vec::new();
         for path in changed {
-            if layout.origin_of(&path).is_some() {
+            if layout.origin_with(&path, &mut rules).is_some() {
                 update.push(path);
-            } else if is_php_path(&path) {
-                // Excluded, or outside every autoload root: not indexed.
+            } else if is_php_path(&path) && index.record(&path)?.is_some() {
+                // Excluded, ignored, or outside every autoload root: no longer indexed.
                 drop.push(path);
             }
         }
@@ -2659,8 +2686,10 @@ impl Shared {
             }
             only
         };
-        if only_saves {
-            // Open buffers saved: what the engine answers from didn't change.
+        let unchanged = stats.parsed == 0 && stats.reused == 0 && stats.removed == 0;
+        if only_saves || unchanged {
+            // Open buffers saved, files touched without a change, or files that
+            // aren't indexed: what the engine answers from didn't change.
             let (files, declarations) = index.counts()?;
             let mut status = self.status.lock();
             status.files = files;
