@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.2 — 2026-12-16
 
 - **Files `.gitignore` leaves out no longer keep the server busy**
   ([#20](https://github.com/samehelhawary/phoxite/issues/20)). Editors report every PHP
