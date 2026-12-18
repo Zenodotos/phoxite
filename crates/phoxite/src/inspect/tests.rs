@@ -333,6 +333,29 @@ fn a_document_closed_soon_after_opening_is_not_inspected() {
     assert!(p.published("src/a.php").is_none(), "{:?}", p.published("src/a.php"));
 }
 
+/// Typing a method's name changes the file's declarations on each
+/// keystroke: the other open documents are inspected again once the typing
+/// pauses.
+#[test]
+fn other_documents_are_inspected_again_once_edits_pause() {
+    let mut p = Project::new();
+    let a = p.open("src/a.php", "<?php\nclass A {}\n");
+    p.open("src/b.php", "<?php\ntodo();\n");
+    assert!(p.engine.wait_inspections(WAIT));
+    p.events.lock().clear();
+    for i in 1..=10u32 {
+        p.engine.document_changed(a, i + 1, &format!("<?php\nclass A{i} {{}}\n"));
+        // An editor's request settles the edit: the declarations changed.
+        p.engine.modification_count();
+        std::thread::sleep(super::runner::DEBOUNCE + std::time::Duration::from_millis(30));
+    }
+    assert!(p.engine.wait_inspections(WAIT));
+    let path = p.root.join("src/b.php");
+    let runs =
+        p.events.lock().iter().filter(|e| matches!(e, IdeEvent::Diagnostics { path: q, .. } if **q == *path)).count();
+    assert_eq!(runs, 1);
+}
+
 #[test]
 fn background_run_publishes_and_clears_diagnostics() {
     let mut p = Project::new();

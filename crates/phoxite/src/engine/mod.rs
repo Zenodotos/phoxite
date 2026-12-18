@@ -2746,7 +2746,7 @@ impl Shared {
         let open: Vec<DocId> =
             self.documents.lock().values().filter(|d| !d.embedded && Some(d.doc) != except).map(|d| d.doc).collect();
         for doc in open {
-            self.inspections.schedule(doc);
+            self.inspections.schedule_after(doc, crate::inspect::runner::REINSPECT_DELAY);
         }
     }
 

@@ -8,6 +8,11 @@
   open and each close dropped every cache, and the file was inspected too. Opening or
   closing a file with the text the index holds now keeps the caches, and a newly opened
   file is first inspected 400 ms later, after an editor reading it has closed it again.
+- **Other open files are inspected again once edits pause**
+  ([#20](https://github.com/samehelhawary/phoxite/issues/20)). Typing a method's name or
+  a docblock changes a class's declarations at every keystroke, and each time every other
+  open file was inspected again 120 ms later. They are now inspected again 750 ms after the
+  last such change, once per pause in typing; so are they after a change on disk.
 
 ## 0.16.2 — 2026-12-16
 

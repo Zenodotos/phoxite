@@ -29,6 +29,11 @@ pub(crate) const DEBOUNCE: Duration = Duration::from_millis(120);
 /// closed it again by then.
 pub(crate) const OPENED_DELAY: Duration = Duration::from_millis(400);
 
+/// How long after the last change elsewhere (an edit of another document
+/// that changed its declarations, a watcher batch) the other open documents
+/// are inspected again: once a burst of typing pauses, not on each keystroke.
+pub(crate) const REINSPECT_DELAY: Duration = Duration::from_millis(750);
+
 #[derive(Default)]
 struct Queue {
     /// Documents to inspect, with when.
