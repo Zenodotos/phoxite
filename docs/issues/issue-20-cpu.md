@@ -8,7 +8,7 @@ in Phoxite and in OpenIDEA. Check an item off when its fix is merged; note the c
 | Project | Issue | Items | How a pull request names it |
 |---|---|---|---|
 | Phoxite | [samehelhawary/phoxite#20](https://github.com/samehelhawary/phoxite/issues/20) | P1–P6 | `Part of #20` in each PR; `Fixes #20` in the last one, after the reporter confirms |
-| OpenIDEA | [l0ng-ai/openidea#11339](https://github.com/l0ng-ai/openidea/issues/11339) | O1–O4 (O5 is fixed by P4 in Phoxite) | `Part of #11339` in each PR (sent from a fork: we have read access only); `Fixes #11339` in the last |
+| OpenIDEA | [l0ng-ai/openidea#11339](https://github.com/l0ng-ai/openidea/issues/11339) | O1–O4, all merged; the issue closed on 2026-12-18 (O5 is fixed by P4 in Phoxite) | `Part of #11339` in each PR (sent from a fork: we have read access only); `Fixes #11339` in the last |
 | OpenIDEA | [l0ng-ai/openidea#6626](https://github.com/l0ng-ai/openidea/issues/6626) | — | The reporter's original OpenIDEA report; #11339 links to it, so don't link PRs to it |
 
 On 2026-12-18 the OpenIDEA maintainer guessed that ignored files reach the server, or that a Windows path mismatch skips the ignore filter ([comment](https://github.com/l0ng-ai/openidea/issues/11339#issuecomment-7840882307)). We replied with the two real ways in (O1, O2), the cause of the transient opens (O3) and the planned PRs ([reply](https://github.com/l0ng-ai/openidea/issues/11339#issuecomment-7841695926)).
@@ -64,7 +64,7 @@ this, but they are bursts with a natural end.
 
 ### OpenIDEA
 
-- [ ] **O1 (l0ng-ai/openidea#11339): an idle `indexState` from a content-only write re-requests every editor's code lenses and usage counts.** *Main cause of #20.*
+- [x] **O1 (l0ng-ai/openidea#11339): an idle `indexState` from a content-only write re-requests every editor's code lenses and usage counts.** *Main cause of #20.*
   - **Evidence:** one `laravel.log` append emits two `indexState {indexing:false}`. In the same millisecond the navigation providers are invalidated, then 8 `codeLens` and one `references` go out (probe on `onNavigationProvidersChanged`, 4c/4d).
   - **Cause:**
     - `src/features/jinja/index.ts:24` calls `forgetTemplates()` on every idle `indexState`, in every project, PHP included.
@@ -77,14 +77,14 @@ this, but they are bursts with a natural end.
   - **Tests:**
     - Vitest: an idle `indexState` with an unchanged file count leaves navigation providers valid.
     - `ide-index`: an update of an ignored file's content emits no `IndexState`.
-  - **Status:** PR [l0ng-ai/openidea#11432](https://github.com/l0ng-ai/openidea/pull/11432), `fix(jinja,django): forget names only when the indexed file list changes`.
+  - **Status:** PR [l0ng-ai/openidea#11432](https://github.com/l0ng-ai/openidea/pull/11432), `fix(jinja,django): forget names only when the indexed file list changes`. Merged 2026-12-18 as [`3de74dcee`](https://github.com/l0ng-ai/openidea/commit/3de74dcee).
     - Django had the same handler (`src/features/django/index.ts`: `forgetUrlNames()` always invalidated navigation), so it is fixed in the same branch.
     - New `src/platform/indexState.ts` `onIndexListChanged(fn)`: fires when a scan ends or the file count moves, not for idle reports that list the same files. Jinja and Django use it.
     - `forgetTemplates()` and `forgetUrlNames()` invalidate navigation only if their names were read since the last forget.
     - The index-side change (no idle `indexState` for content-only batches) was not needed: with the frontend change, 5 `laravel.log` lines cost 0 ms of Phoxite CPU, with no `codeLens` or `references` sent (was ~1.6 s per line).
     - Tests: `src/platform/indexState.test.ts`, `src/features/jinja/index.test.ts`, two cases in `templates.test.ts`, one in `django/urls.test.ts`; each failed before the change. typecheck, oxlint, oxfmt and knip pass.
 
-- [ ] **O2 (l0ng-ai/openidea#11339): a write inside an ignored folder reports that folder as modified, and editors treat it as a source change.**
+- [x] **O2 (l0ng-ai/openidea#11339): a write inside an ignored folder reports that folder as modified, and editors treat it as a source change.**
   - **Evidence:** writing `public/build/q1.php` emits `fsChanged {modified:[".../public/build"]}` and `excludedDirsChanged`. A session file emits `fsChanged {modified:[".../storage/framework/sessions"]}`. Each is followed by 8 code lenses, a `references` search and a gutter pass (4b, 4e).
   - **Cause:**
     - `crates/ide-vfs/src/watch.rs:1147-1157`: a directory that matches an ignore rule itself (`self_excluded`) is passed through for any change. On Windows, creating a file also reports a *modify* of its folder.
@@ -96,13 +96,13 @@ this, but they are bursts with a natural end.
   - **Tests:**
     - `ide-vfs`: creating a file in an ignored folder yields no `modified` entry for the folder.
     - Vitest: `touchesSource` returns false for a folder-only `fsChanged`.
-  - **Status:** PR [l0ng-ai/openidea#11433](https://github.com/l0ng-ai/openidea/pull/11433), `fix(vfs): drop a folder's own modify events`.
+  - **Status:** PR [l0ng-ai/openidea#11433](https://github.com/l0ng-ai/openidea/pull/11433), `fix(vfs): drop a folder's own modify events`. Merged 2026-12-18 as [`93d64c3d3`](https://github.com/l0ng-ai/openidea/commit/93d64c3d3).
     - `EventFilter::batch_detailed` drops a `Modify` event's paths that are folders, ignored or not, as the polled watcher already did (`is_dir_touch`). The entries that came or went carry the change, and the index still rescans their folder.
     - The frontend change to `touchesSource`/`affectsMarkers` was not needed: no folder reaches `fsChanged.modified` any more.
     - Measured with O1: 10 session files cost 0 ms of Phoxite CPU, with no `codeLens`, `references`, `didOpen` or `didChangeWatchedFiles` sent (was 21.3 s, 146 `didOpen`). A new `app/Models/*.php` still sends `didChangeWatchedFiles` and refreshes usage counts.
     - Test: `watch::tests::a_folder_modified_by_its_entries_is_not_reported` (failed before the change); all 104 `ide-vfs` tests, clippy and rustfmt pass.
 
-- [ ] **O3 (l0ng-ai/openidea#11339): the implementation gutter opens and closes every supertype file on every pass.**
+- [x] **O3 (l0ng-ai/openidea#11339): the implementation gutter opens and closes every supertype file on every pass.**
   - **Evidence:** each pass on `Contact.php` sends 14 `didOpen` plus 14 `didClose`: `VCardResource`, `IDavResource`, Laravel's 73 KB `Model.php`, `Arrayable`, `Jsonable`, `UrlRoutable`, Phoxite's stubs `json.php` and `Core_c.php`, and others. A pass runs after edits, saves and every O1/O2 refresh (146 opens in 4e).
   - **Cause:** `markerDeps` (`src/editor/navigation/implementationGutter.ts:1112-1140`) calls `withDocument(path, …)` for supertypes, subtypes and outlines of files that aren't open. `withDocument` opens and closes them on the server.
   - **Fix:**
@@ -110,18 +110,18 @@ this, but they are bursts with a natural end.
     - Ask `typeHierarchy/supertypes` with the item the server returned (that needs no open document) instead of reopening the file.
     - At minimum, keep transient documents open for the 3 s `TRANSIENT_GRACE` already in `crates/ide-lsp/src/server.rs:22`, so back-to-back passes reuse them.
   - **Test:** Vitest: two marker passes over an unchanged document open each supertype file at most once.
-  - **Status:** PR [l0ng-ai/openidea#11434](https://github.com/l0ng-ai/openidea/pull/11434), `fix(navigation): keep gutter answers about closed files across passes`.
+  - **Status:** PR [l0ng-ai/openidea#11434](https://github.com/l0ng-ai/openidea/pull/11434), `fix(navigation): keep gutter answers about closed files across passes`. Merged 2026-12-18 as [`ca619c455`](https://github.com/l0ng-ai/openidea/commit/ca619c455).
     - `implementationGutter.ts` `askClosedFile`: the outline and supertypes of a file no editor has open are kept across passes (up to 256 answers). Any `fsChanged` that `affectsMarkers`, a settled or removed server, or an `inheritance` refresh drops them. Subtypes are not kept: they depend on every file, unsaved buffers included.
     - In the app: typing in `Contact.php` sends 0 `didOpen`/`didClose` (was 14 per run).
     - Test: `lineMarkers.test.ts` "asks about a file no editor has open once across passes, again after a change on disk" (failed before the change). The 273 navigation tests, typecheck, oxlint, oxfmt and knip pass. `src/editor/refactor/refactorThis.test.ts` has 2 timeouts that fail on clean `origin/main` too.
 
-- [ ] **O4 (l0ng-ai/openidea#11339): the server's stderr is only in memory.**
+- [x] **O4 (l0ng-ai/openidea#11339): the server's stderr is only in memory.**
   - **Evidence:** `push_stderr` keeps the last `STDERR_LINES` lines (`crates/ide-lsp/src/server.rs:1085`). They are shown only in a crash excerpt, so the reporter couldn't attach a log. `PHOXITE_LOG` set in the dev shell didn't reach the server either, because OpenIDEA builds the server's environment itself.
   - **Fix:**
     - Append each server's stderr to `logs/lsp/<server>.log` in the app's log directory, rotated.
     - Add "Open Server Log" in the language-servers popup.
   - **Test:** `ide-lsp`: stderr lines of a mock server land in its log file.
-  - **Status:** PR [l0ng-ai/openidea#11435](https://github.com/l0ng-ai/openidea/pull/11435), `feat(lsp): save each language server's stderr to a log file` (closes l0ng-ai/openidea#11339). A failed rotation (the file held open by another window) keeps appending.
+  - **Status:** PR [l0ng-ai/openidea#11435](https://github.com/l0ng-ai/openidea/pull/11435), `feat(lsp): save each language server's stderr to a log file` (closes l0ng-ai/openidea#11339). A failed rotation (the file held open by another window) keeps appending. Merged 2026-12-18 as [`846e2316c`](https://github.com/l0ng-ai/openidea/commit/846e2316c), with a maintainer follow-up ([`281b6ce`](https://github.com/l0ng-ai/openidea/commit/281b6ce)): the log is also moved to `.log.old` as soon as it passes 5 MiB during a session, not only at the next start, and the start line's time comes from `jiff`.
     - New `crates/ide-lsp/src/server_log.rs`: each server's stderr is appended to `<app log dir>/lsp/<server>.log` (ANSI codes stripped). Every start writes `=== <UTC time> <server> started in <root>`. A file past 5 MB is moved to `<server>.log.old` at the next start. The app sets the folder at startup (`src-tauri/src/logging.rs`, through `ide_host::set_language_server_log_dir`). The in-memory tail for crash excerpts is unchanged.
     - Not done: an "Open Server Log" action in the language-servers popup. The folder sits beside OpenIDEA's own log, which the app can already show; the action can follow in its own PR.
     - In the app: `%LOCALAPPDATA%\<identifier>\logs\lsp\phoxite.log` holds Phoxite's start lines, indexing and scan times.
