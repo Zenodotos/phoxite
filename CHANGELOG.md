@@ -13,6 +13,12 @@
   a docblock changes a class's declarations at every keystroke, and each time every other
   open file was inspected again 120 ms later. They are now inspected again 750 ms after the
   last such change, once per pause in typing; so are they after a change on disk.
+- **A file being typed in is inspected once typing pauses**
+  ([#20](https://github.com/samehelhawary/phoxite/issues/20)). A file was inspected 120 ms
+  after each change, less than the time between two keystrokes, so typing started an
+  inspection at nearly every keystroke that the next one cancelled. It is now inspected
+  300 ms after the last change. Typing a 51-character method signature in a Laravel model
+  costs the server about half the CPU it did.
 
 ## 0.16.2 — 2026-12-16
 

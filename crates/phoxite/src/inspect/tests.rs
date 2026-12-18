@@ -356,6 +356,27 @@ fn other_documents_are_inspected_again_once_edits_pause() {
     assert_eq!(runs, 1);
 }
 
+/// Typing at a keystroke every 150 ms inspects the document once it pauses,
+/// not after each keystroke (each run cancelled by the next one).
+#[test]
+fn a_document_typed_into_is_inspected_once_typing_pauses() {
+    let mut p = Project::new();
+    let doc = p.open("src/a.php", "<?php\ntodo();\n");
+    assert!(p.engine.wait_inspections(WAIT));
+    p.events.lock().clear();
+    let mut text = String::from("<?php\ntodo();\n$x = 1");
+    for i in 0..10u32 {
+        text.push('0');
+        p.engine.document_changed(doc, i + 2, &text);
+        std::thread::sleep(std::time::Duration::from_millis(150));
+    }
+    assert!(p.engine.wait_inspections(WAIT));
+    let path = p.root.join("src/a.php");
+    let runs =
+        p.events.lock().iter().filter(|e| matches!(e, IdeEvent::Diagnostics { path: q, .. } if **q == *path)).count();
+    assert_eq!(runs, 1);
+}
+
 #[test]
 fn background_run_publishes_and_clears_diagnostics() {
     let mut p = Project::new();

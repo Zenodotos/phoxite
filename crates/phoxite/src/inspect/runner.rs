@@ -21,8 +21,10 @@ use super::Inspected;
 use crate::engine::PhpEngine;
 use crate::syntax::DIAGNOSTIC_SOURCE;
 
-/// How long after the last change a document is inspected.
-pub(crate) const DEBOUNCE: Duration = Duration::from_millis(120);
+/// How long after the last change a document is inspected: once typing
+/// pauses. Shorter than the gap between keystrokes (often 150 ms), every
+/// keystroke started a run that the next one cancelled.
+pub(crate) const DEBOUNCE: Duration = Duration::from_millis(300);
 
 /// How long after it opened a document is first inspected: an editor that
 /// opens a file only to read it (a supertype, to mark implementations) has
