@@ -972,11 +972,28 @@ impl PhpEngine {
     // ---------------------------------------------------------- documents
 
     /// An editor opened `path`: its buffer overrides the file on disk.
+    /// Opened with the text the index holds (an editor reading a file, such
+    /// as a supertype's to mark implementations), it answers as the index
+    /// does: the caches stay.
     pub fn document_opened(&self, doc: DocId, path: &Path, version: u32, text: &str) {
-        self.shared.modification.fetch_add(1, Ordering::SeqCst);
-        let document = OpenDocument { doc, path: normalize(path), version, text: Arc::from(text), embedded: false };
-        self.shared.documents.lock().insert(doc, document);
-        self.shared.inspections.schedule(doc);
+        let path = normalize(path);
+        let mut documents = self.shared.documents.lock();
+        let alone = !documents.values().any(|d| d.path == path);
+        documents
+            .insert(doc, OpenDocument { doc, path: path.clone(), version, text: Arc::from(text), embedded: false });
+        drop(documents);
+        if !(alone && self.holds_indexed_text(&path, text)) {
+            self.shared.modification.fetch_add(1, Ordering::SeqCst);
+        }
+        // Later than an edit: an editor that opened the file only to read it
+        // has closed it again by then, and it isn't inspected.
+        self.shared.inspections.schedule_after(doc, crate::inspect::runner::OPENED_DELAY);
+    }
+
+    /// Whether the index holds `text` as the content of `path`.
+    fn holds_indexed_text(&self, path: &Path, text: &str) -> bool {
+        let Some(index) = self.index() else { return false };
+        index.record(path).ok().flatten().is_some_and(|record| record.hash == *blake3::hash(text.as_bytes()).as_bytes())
     }
 
     /// Holds `text`, the PHP compiled from the template `doc` at `path`
@@ -1021,16 +1038,23 @@ impl PhpEngine {
     }
 
     /// The editor closed the document: the file on disk counts again.
+    /// Closing one that holds the indexed text, unedited since the caches
+    /// last saw it, leaves them.
     pub fn document_closed(&self, doc: DocId) {
-        let Some(closed) = self.shared.documents.lock().remove(&doc) else { return };
+        let mut documents = self.shared.documents.lock();
+        let Some(closed) = documents.remove(&doc) else { return };
+        let alone = !documents.values().any(|d| d.path == closed.path);
+        drop(documents);
         self.shared.inspections.closed(doc, &self.shared.sink);
         self.shared.parses.remove(doc);
         self.shared.open_summaries.lock().remove(&doc);
-        self.shared.modification.fetch_add(1, Ordering::SeqCst);
         // Closed unsaved, the other open files see the file on disk again;
         // edited since its declarations were last compared (saved and closed
         // before its own inspection ran), they may not have seen the edit.
         let edited = self.shared.unsettled.lock().remove(&doc).is_some();
+        if edited || closed.embedded || !alone || !self.holds_indexed_text(&closed.path, &closed.text) {
+            self.shared.modification.fetch_add(1, Ordering::SeqCst);
+        }
         let unsaved = !closed.embedded
             && std::fs::read_to_string(&closed.path).map_or(true, |disk| !same_text(&disk, &closed.text));
         if edited || unsaved {

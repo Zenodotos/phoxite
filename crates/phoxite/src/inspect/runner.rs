@@ -24,6 +24,11 @@ use crate::syntax::DIAGNOSTIC_SOURCE;
 /// How long after the last change a document is inspected.
 pub(crate) const DEBOUNCE: Duration = Duration::from_millis(120);
 
+/// How long after it opened a document is first inspected: an editor that
+/// opens a file only to read it (a supertype, to mark implementations) has
+/// closed it again by then.
+pub(crate) const OPENED_DELAY: Duration = Duration::from_millis(400);
+
 #[derive(Default)]
 struct Queue {
     /// Documents to inspect, with when.
@@ -47,11 +52,16 @@ pub(crate) struct Runner {
 impl Runner {
     /// Inspects `doc` after the debounce, cancelling a run of it in progress.
     pub(crate) fn schedule(&self, doc: DocId) {
+        self.schedule_after(doc, DEBOUNCE);
+    }
+
+    /// [`schedule`](Self::schedule), after `delay`.
+    pub(crate) fn schedule_after(&self, doc: DocId, delay: Duration) {
         let mut q = self.queue.lock();
         if q.shutdown {
             return;
         }
-        q.pending.insert(doc, Instant::now() + DEBOUNCE);
+        q.pending.insert(doc, Instant::now() + delay);
         if let Some((running, token)) = &q.running
             && *running == doc
         {

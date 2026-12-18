@@ -307,6 +307,49 @@ fn open_documents_override_the_disk() {
     assert_eq!(names(&engine), ["App\\Foo"], "closed: the file on disk counts again");
 }
 
+/// An editor opening a file to read it (OpenIDEA's implementation gutter
+/// opens each supertype's file) changes nothing the index answers: the
+/// caches stay.
+#[test]
+fn opening_and_closing_an_unchanged_file_keep_the_caches() {
+    let f = Fixture::new();
+    let text = class("App\\Foo");
+    let foo = f.write("src/Foo.php", &text);
+    let engine = f.open();
+
+    let before = engine.modification_count();
+    let doc = DocId::next();
+    engine.document_opened(doc, &foo, 1, &text);
+    assert_eq!(engine.modification_count(), before, "opened as indexed");
+    engine.document_closed(doc);
+    assert_eq!(engine.modification_count(), before, "closed as indexed");
+
+    // Other text than the index's, a file the index doesn't have, and an
+    // edit (even one back to the indexed text) all count.
+    engine.document_opened(doc, &foo, 1, &class("App\\Open"));
+    assert!(engine.modification_count() > before);
+    engine.document_closed(doc);
+    let before = engine.modification_count();
+    engine.document_opened(doc, &f.root.join("src/Fresh.php"), 1, &class("App\\Fresh"));
+    assert!(engine.modification_count() > before, "a file the index doesn't have");
+    engine.document_closed(doc);
+    let before = engine.modification_count();
+    engine.document_opened(doc, &foo, 1, &text);
+    engine.document_changed(doc, 2, &class("App\\Edited"));
+    engine.document_changed(doc, 3, &text);
+    engine.document_closed(doc);
+    assert!(engine.modification_count() > before, "edited while open");
+
+    // Line endings the editor normalized aren't the indexed text: offsets differ.
+    let crlf = f.write("src/Crlf.php", "<?php\r\nnamespace App;\r\n\r\nclass Crlf {}\r\n");
+    engine.files_changed(std::slice::from_ref(&crlf), &[]);
+    assert!(engine.wait_idle(WAIT));
+    let before = engine.modification_count();
+    engine.document_opened(doc, &crlf, 1, "<?php\nnamespace App;\n\nclass Crlf {}\n");
+    assert!(engine.modification_count() > before, "normalized line endings");
+    engine.document_closed(doc);
+}
+
 #[test]
 fn declarations_only_an_open_buffer_has_follow_its_edits() {
     let f = Fixture::new();

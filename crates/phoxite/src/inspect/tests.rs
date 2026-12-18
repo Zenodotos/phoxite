@@ -320,6 +320,19 @@ fn code_actions_give_the_fixes_at_the_range() {
     assert!(p.engine.code_actions(DocId(999), at, &[]).is_none());
 }
 
+/// OpenIDEA opens a supertype's file to mark its implementations and
+/// closes it once answered, often after the edit debounce.
+#[test]
+fn a_document_closed_soon_after_opening_is_not_inspected() {
+    let mut p = Project::new();
+    let doc = p.open("src/a.php", "<?php\ntodo();\n");
+    // Past the edit debounce OpenIDEA once fell behind, short of the first inspection.
+    std::thread::sleep(std::time::Duration::from_millis(200));
+    p.engine.document_closed(doc);
+    assert!(p.engine.wait_inspections(WAIT));
+    assert!(p.published("src/a.php").is_none(), "{:?}", p.published("src/a.php"));
+}
+
 #[test]
 fn background_run_publishes_and_clears_diagnostics() {
     let mut p = Project::new();

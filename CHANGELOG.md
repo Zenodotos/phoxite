@@ -1,5 +1,14 @@
 # Changelog
 
+## Unreleased
+
+- **Opening a file only to read it no longer drops every cache**
+  ([#20](https://github.com/samehelhawary/phoxite/issues/20)). OpenIDEA opens the files of
+  a class's supertypes to mark implementations in the gutter, and closes them again. Each
+  open and each close dropped every cache, and the file was inspected too. Opening or
+  closing a file with the text the index holds now keeps the caches, and a newly opened
+  file is first inspected 400 ms later, after an editor reading it has closed it again.
+
 ## 0.16.2 — 2026-12-16
 
 - **Files `.gitignore` leaves out no longer keep the server busy**
