@@ -19,6 +19,11 @@
   inspection at nearly every keystroke that the next one cancelled. It is now inspected
   300 ms after the last change. Typing a 51-character method signature in a Laravel model
   costs the server about half the CPU it did.
+- **Usage counts asked again on an unchanged project are answered at once**
+  ([#20](https://github.com/samehelhawary/phoxite/issues/20)). OpenIDEA asks for the
+  usages of each declaration it shows a count for again after any change it hears of,
+  and each request searched the project again. The last 64 answers are now kept until an
+  edit, a file change on disk or a moved declaration.
 
 ## 0.16.2 — 2026-12-16
 

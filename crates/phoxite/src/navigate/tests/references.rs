@@ -222,3 +222,44 @@ fn references_see_unsaved_buffers_and_nothing_is_none() {
     let doc = project.open("src/empty.php", &text);
     assert!(project.engine.references(doc, pos, true, &CancellationToken::new()).is_none());
 }
+
+/// OpenIDEA asks for the usage counts of every open editor again after any
+/// change it hears of: on unchanged state the search isn't run again (seen
+/// here as a file changed behind the engine's back, which a new search would
+/// read). A watcher batch, any file changing on disk or an edit makes it
+/// search again.
+#[test]
+fn references_repeated_on_unchanged_state_are_not_searched_again() {
+    let mut p = Project::new(&[
+        ("src/Foo.php", "<?php\nnamespace App;\n\nclass Foo {}\n"),
+        ("src/Uses.php", "<?php\nnamespace App;\n\nfunction one(): Foo { return new Foo(); }\n"),
+    ]);
+    let (text, pos) = caret("<?php\nnamespace App;\n\nfunction here(): F/*|*/oo { return new Foo(); }\n");
+    let doc = p.open("src/Here.php", &text);
+    let search = |p: &Project| {
+        let found = p.engine.references(doc, pos, false, &CancellationToken::new()).unwrap().unwrap();
+        found.iter().filter(|usage| usage.path.ends_with("Uses.php")).count()
+    };
+    assert_eq!(search(&p), 2);
+
+    let uses = p.root.join("src/Uses.php");
+    std::fs::write(&uses, "<?php\nnamespace App;\n\nfunction one(): Foo { return new Foo(new Foo()); }\n").unwrap();
+    assert_eq!(search(&p), 2, "answered from the first search");
+
+    p.engine.files_changed(std::slice::from_ref(&uses), &[]);
+    assert!(p.engine.wait_idle(WAIT));
+    assert_eq!(search(&p), 3, "searched again after the watcher batch");
+
+    // A file the index doesn't hold (a template, read for usages) changing on disk.
+    std::fs::write(&uses, "<?php\nnamespace App;\n\nfunction one(): Foo { return new Foo(new Foo(new Foo())); }\n")
+        .unwrap();
+    let notes = p.root.join("notes.txt");
+    std::fs::write(&notes, "x").unwrap();
+    p.engine.files_changed(&[notes], &[]);
+    assert!(p.engine.wait_idle(WAIT));
+    assert_eq!(search(&p), 4, "searched again after a change on disk");
+
+    std::fs::write(&uses, "<?php\nnamespace App;\n\nfunction one(): Foo { return 1; }\n").unwrap();
+    p.engine.document_changed(doc, 2, &text.replace("new Foo()", "new Foo() "));
+    assert_eq!(search(&p), 1, "searched again after an edit");
+}

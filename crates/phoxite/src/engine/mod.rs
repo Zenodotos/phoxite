@@ -319,6 +319,8 @@ struct Shared {
     /// The names the files declare for a framework, and the edit count
     /// they were read at.
     names: Mutex<Option<(u64, Arc<crate::frameworks::names::NamesProject>)>>,
+    /// The latest answers of [`PhpEngine::references`].
+    usages: crate::navigate::references::UsageCache,
     /// The cache of [`PhpEngine::class_aliases`], by edit count.
     class_aliases: Mutex<Option<(u64, Arc<crate::frameworks::names::ClassAliases>)>>,
     laravel: Mutex<LaravelCache>,
@@ -575,6 +577,7 @@ impl PhpEngine {
             symfony_class: Mutex::new(None),
             names: Mutex::new(None),
             class_aliases: Mutex::new(None),
+            usages: Default::default(),
             laravel: Mutex::new(LaravelCache::default()),
             laravel_config: Mutex::new(None),
             laravel_env: Mutex::new(None),
@@ -1989,6 +1992,10 @@ impl PhpEngine {
 
     pub(crate) fn shared_class_aliases(&self) -> &Mutex<Option<(u64, Arc<crate::frameworks::names::ClassAliases>)>> {
         &self.shared.class_aliases
+    }
+
+    pub(crate) fn shared_usages(&self) -> &crate::navigate::references::UsageCache {
+        &self.shared.usages
     }
 
     pub(crate) fn shared_names(&self) -> &Mutex<Option<(u64, Arc<crate::frameworks::names::NamesProject>)>> {

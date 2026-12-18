@@ -85,6 +85,54 @@ pub struct Usage {
     pub kind: UsageKind,
 }
 
+/// The latest answers of [`PhpEngine::references`], for one state of the
+/// project: its edit count, its framework count (a moved declaration moves
+/// its usages' ranges) and its disk generation (templates and other files
+/// outside the index changed). A new state drops them all.
+#[derive(Default)]
+pub(crate) struct UsageCache(parking_lot::Mutex<Answers>);
+
+type Stamp = (u64, u64, u64);
+
+#[derive(Default)]
+struct Answers {
+    /// The edit count, framework count and disk generation the answers hold for.
+    stamp: Stamp,
+    /// By what was sought from where, oldest first.
+    found: Vec<(String, Vec<Usage>)>,
+}
+
+/// How many answers are kept: an editor asks for each declaration it shows a
+/// usage count for.
+const KEPT_USAGES: usize = 64;
+
+impl UsageCache {
+    fn get(&self, stamp: Stamp, key: &str) -> Option<Vec<Usage>> {
+        let answers = self.0.lock();
+        if answers.stamp != stamp {
+            return None;
+        }
+        answers.found.iter().find(|(k, _)| k == key).map(|(_, usages)| usages.clone())
+    }
+
+    fn put(&self, stamp: Stamp, key: String, usages: &[Usage]) {
+        let mut answers = self.0.lock();
+        // A search that ran across a change doesn't drop the newer answers.
+        if stamp.0 < answers.stamp.0 || stamp.1 < answers.stamp.1 || stamp.2 < answers.stamp.2 {
+            return;
+        }
+        if answers.stamp != stamp {
+            answers.stamp = stamp;
+            answers.found.clear();
+        }
+        answers.found.retain(|(k, _)| *k != key);
+        if answers.found.len() == KEPT_USAGES {
+            answers.found.remove(0);
+        }
+        answers.found.push((key, usages.to_vec()));
+    }
+}
+
 /// What is searched for.
 #[derive(Clone, Debug)]
 pub(crate) enum Sought {
@@ -163,11 +211,18 @@ impl PhpEngine {
         if sought.is_empty() {
             return None;
         }
+        // Asked again on the same state (an editor refreshing its usage
+        // counts after any change it heard of), the answer is the same.
+        let stamp = (self.edit_count(), self.framework_count(), self.disk_generation());
+        let key = format!("{sought:?} {} {include_declaration}", path.display());
+        if let Some(found) = self.shared_usages().get(stamp, &key) {
+            return Some(Ok(found));
+        }
         let mut sought = sought;
         sought.extend(self.model_method_aliases(&sought));
         sought.extend(self.class_alias_names(&sought));
         let found = self.find_usages(&sought, &path, &here, include_declaration, cancel);
-        Some(found.and_then(|mut usages| {
+        let found = found.and_then(|mut usages| {
             // A controller method's routes count as its usages, and a
             // Livewire component's names and a Blade component's tags as
             // the class's.
@@ -195,7 +250,13 @@ impl PhpEngine {
                 usages.dedup_by(|b, a| path_key(&a.path) == path_key(&b.path) && a.range == b.range);
             }
             Ok(usages)
-        }))
+        });
+        if let Ok(found) = &found
+            && !cancel.is_cancelled()
+        {
+            self.shared_usages().put(stamp, key, found);
+        }
+        Some(found)
     }
 
     /// The other names of the classes among `sought` (`class_alias()`): a class's
