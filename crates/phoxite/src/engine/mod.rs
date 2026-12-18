@@ -2676,7 +2676,8 @@ impl Shared {
     fn apply(&self, changed: Vec<PathBuf>, removed: Vec<PathBuf>) -> IdeResult<()> {
         let layout = self.layout.read().clone();
         let Some(layout) = layout else { return self.scan() };
-        if changed.iter().chain(&removed).any(|p| layout.is_manifest(p)) {
+        let manifest_changed = changed.iter().chain(&removed).any(|p| layout.is_manifest(p));
+        if manifest_changed && !ProjectLayout::load(&self.layout_config.lock().clone()).maps_files_as(&layout) {
             return self.scan();
         }
         // A folder moved or copied in: its PHP files.
@@ -2731,6 +2732,11 @@ impl Shared {
             let mut status = self.status.lock();
             status.files = files;
             status.declarations = declarations;
+            std::mem::drop(status);
+            if manifest_changed {
+                // What the frameworks are can follow from the manifest.
+                self.inspect_open_documents();
+            }
             return Ok(());
         }
         // Caches filled between the batch arriving and now saw the old index.

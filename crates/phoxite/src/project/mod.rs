@@ -331,6 +331,19 @@ impl ProjectLayout {
             || self.manifests.contains(&path)
     }
 
+    /// Whether `other` takes in the same files with the same namespaces: a
+    /// manifest changed (a branch's `require` versions, scripts) but what
+    /// it autoloads didn't, so the files need not be walked again.
+    pub fn maps_files_as(&self, other: &Self) -> bool {
+        self.root == other.root
+            && self.vendor_dir == other.vendor_dir
+            && self.has_manifest == other.has_manifest
+            && self.excludes == other.excludes
+            && self.libraries == other.libraries
+            && self.autoload == other.autoload
+            && self.manifests == other.manifests
+    }
+
     /// Whether `path` is below the project folder, outside the vendor directory.
     fn in_project_walk(&self, path: &Path) -> bool {
         path.starts_with(&self.root) && !path.starts_with(&self.vendor_dir)

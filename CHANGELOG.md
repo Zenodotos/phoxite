@@ -29,6 +29,13 @@
   opened on the server every candidate file its own word search found, and closed them
   again. The server now answers `openidea.workspace.coveredFiles` with the candidates it
   has indexed, and OpenIDEA opens only the others. It is offered to OpenIDEA only.
+- **A checkout that changes `composer.json` but not its autoloading no longer rescans the
+  project** ([#20](https://github.com/samehelhawary/phoxite/issues/20)). Any change to
+  `composer.json` or `installed.json` walked and checked every file of the project and its
+  vendor folder again. Now the project is walked again only when what Composer autoloads
+  changed; otherwise the files that changed are indexed as for any other change. Switching
+  between two branches that differ in their `require` versions and 300 PHP files costs the
+  server about 40% less CPU.
 
 ## 0.16.2 — 2026-12-16
 

@@ -279,6 +279,42 @@ fn layout_changes_rescan() {
 }
 
 #[test]
+fn a_manifest_change_that_keeps_the_autoload_is_not_a_rescan() {
+    let f = Fixture::new();
+    f.write("composer.json", r#"{"require":{"php":"^7.2"},"autoload":{"psr-4":{"App\\":"src/"}}}"#);
+    f.write("src/Foo.php", &class("App\\Foo"));
+    let shared = f.root.parent().unwrap().join("shared");
+    std::fs::create_dir_all(&shared).unwrap();
+    std::fs::write(shared.join("Util.php"), class("Shared\\Util")).unwrap();
+    let engine = f.open();
+    f.take_events();
+
+    // A checkout bringing other versions and a new class: the class is
+    // indexed without walking the project again.
+    let manifest =
+        f.write("composer.json", r#"{"require":{"php":"^7.3","acme/x":"^2"},"autoload":{"psr-4":{"App\\":"src/"}}}"#);
+    let bar = f.write("src/Bar.php", &class("App\\Bar"));
+    engine.files_changed(&[manifest.clone(), bar], &[]);
+    assert!(engine.wait_idle(WAIT));
+    assert!(has_class(&engine, "App\\Bar"));
+    assert!(!has_class(&engine, "Shared\\Util"));
+    assert_eq!(engine.status().files, 2);
+    assert!(summary(&f.take_events()).is_empty(), "no rescan");
+
+    // The manifest alone.
+    engine.files_changed(std::slice::from_ref(&manifest), &[]);
+    assert!(engine.wait_idle(WAIT));
+    assert!(summary(&f.take_events()).is_empty(), "no rescan");
+
+    // Autoloading another folder walks the project again.
+    let manifest = f.write("composer.json", r#"{"autoload":{"psr-4":{"App\\":"src/"},"classmap":["../shared/"]}}"#);
+    engine.files_changed(&[manifest], &[]);
+    assert!(engine.wait_idle(WAIT));
+    assert!(has_class(&engine, "Shared\\Util"));
+    assert_eq!(summary(&f.take_events()), ["server:Busy", "index:true", "index:false", "server:Ready"]);
+}
+
+#[test]
 fn open_documents_override_the_disk() {
     let f = Fixture::new();
     let foo = f.write("src/Foo.php", &class("App\\Foo"));
