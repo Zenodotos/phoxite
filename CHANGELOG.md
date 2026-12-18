@@ -1,6 +1,6 @@
 # Changelog
 
-## Unreleased
+## 0.16.3 — 2026-12-19
 
 - **Opening a file only to read it no longer drops every cache**
   ([#20](https://github.com/samehelhawary/phoxite/issues/20)). OpenIDEA opens the files of
