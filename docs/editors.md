@@ -167,8 +167,12 @@ Everything is plain LSP except the client commands the server's results carry:
 | `laravel.createTranslation` | the key and its locales as a JSON string | the action "Create translation key…" on a translation key |
 | `phoxite.openLocation` | an LSP `Location` | quick-fixes that create a file (a missing view) |
 
-and one server command, `phoxite.server.rescan` (`workspace/executeCommand`), which indexes the
-workspace folders again.
+and server commands (`workspace/executeCommand`):
+
+- `phoxite.server.rescan` indexes the workspace folders again.
+- `openidea.workspace.coveredFiles`, offered only when `clientInfo.name` is `OpenIDEA`: given
+  a list of file URIs, it answers those the index holds. OpenIDEA asks it before widening a
+  search for usages, and opens only the files it doesn't get back.
 
 The server's capabilities carry `experimental.phoxite` with `laravel: true` and
 `refactor: true`: a client can check them before sending the requests below.

@@ -24,6 +24,11 @@
   usages of each declaration it shows a count for again after any change it hears of,
   and each request searched the project again. The last 64 answers are now kept until an
   edit, a file change on disk or a moved declaration.
+- **OpenIDEA asks which files the index holds before a search for usages**
+  ([#20](https://github.com/samehelhawary/phoxite/issues/20)). Widening a search, OpenIDEA
+  opened on the server every candidate file its own word search found, and closed them
+  again. The server now answers `openidea.workspace.coveredFiles` with the candidates it
+  has indexed, and OpenIDEA opens only the others. It is offered to OpenIDEA only.
 
 ## 0.16.2 — 2026-12-16
 

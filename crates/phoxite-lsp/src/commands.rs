@@ -23,8 +23,20 @@ pub const RUN_ARTISAN: &str = "laravel.runArtisan";
 /// extension has its own `phoxite.rescan`.
 pub const RESCAN: &str = "phoxite.server.rescan";
 
-/// The commands the server runs.
-pub const SERVER_COMMANDS: &[&str] = &[RESCAN];
+/// Server command OpenIDEA asks before it widens a references search: of the
+/// candidate file URIs (its one argument), those the index holds. OpenIDEA
+/// opens the others to search them too.
+pub const COVERED_FILES: &str = "openidea.workspace.coveredFiles";
+
+/// The commands the server runs. OpenIDEA's are offered to OpenIDEA only:
+/// other clients register server commands as editor commands.
+pub fn server_commands(openidea: bool) -> Vec<&'static str> {
+    let mut commands = vec![RESCAN];
+    if openidea {
+        commands.push(COVERED_FILES);
+    }
+    commands
+}
 
 /// The client command offering the actions on `routes` (go to the
 /// declaration, copy or open the URL): its argument is their JSON.

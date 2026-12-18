@@ -720,6 +720,12 @@ impl PhpEngine {
         self.modification_count() + self.shared.moves.load(Ordering::SeqCst)
     }
 
+    /// Whether the index holds `path`: its declarations and usages are
+    /// found without opening it.
+    pub fn covers(&self, path: &Path) -> bool {
+        self.index().is_some_and(|index| index.record(&normalize(path)).ok().flatten().is_some())
+    }
+
     /// The indexes, once the engine is active.
     pub fn index(&self) -> Option<Arc<PhpIndex>> {
         self.shared.index.read().clone()

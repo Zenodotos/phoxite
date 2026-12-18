@@ -28,7 +28,8 @@ use crate::state::{ClientSupport, State};
 
 const INDEXING_TOKEN: &str = "phoxite/indexing";
 
-pub fn capabilities() -> Value {
+/// What the server offers; `openidea`: the client is OpenIDEA.
+pub fn capabilities(openidea: bool) -> Value {
     let php_files = lsp::FileOperationRegistrationOptions {
         filters: vec![
             lsp::FileOperationFilter {
@@ -104,7 +105,7 @@ pub fn capabilities() -> Value {
         inlay_hint_provider: Some(lsp::OneOf::Left(true)),
         call_hierarchy_provider: Some(lsp::CallHierarchyServerCapability::Simple(true)),
         execute_command_provider: Some(lsp::ExecuteCommandOptions {
-            commands: commands::SERVER_COMMANDS.iter().map(|c| c.to_string()).collect(),
+            commands: commands::server_commands(openidea).iter().map(|c| c.to_string()).collect(),
             work_done_progress_options: Default::default(),
         }),
         workspace: Some(lsp::WorkspaceServerCapabilities {
@@ -185,7 +186,7 @@ pub fn run(connection: Connection) -> Result<(), String> {
     let (id, params) = connection.initialize_start().map_err(|e| e.to_string())?;
     let params: lsp::InitializeParams = serde_json::from_value(params).map_err(|e| e.to_string())?;
     let result = serde_json::json!({
-        "capabilities": capabilities(),
+        "capabilities": capabilities(params.client_info.as_ref().is_some_and(|c| c.name == "OpenIDEA")),
         "serverInfo": { "name": "phoxite-lsp", "version": env!("CARGO_PKG_VERSION") },
     });
     connection.initialize_finish(id, result).map_err(|e| e.to_string())?;
@@ -866,6 +867,21 @@ fn execute_command(state: &State, p: lsp::ExecuteCommandParams) -> h::Result<Opt
                 w.engine.rescan();
             }
             Ok(None)
+        }
+        commands::COVERED_FILES => {
+            let uris: Vec<Url> = p
+                .arguments
+                .first()
+                .and_then(|uris| serde_json::from_value(uris.clone()).ok())
+                .ok_or("coveredFiles takes the candidate URIs")?;
+            let covered: Vec<Url> = uris
+                .into_iter()
+                .filter(|uri| {
+                    convert::path_of(uri)
+                        .is_some_and(|path| state.workspace_of(&path).is_some_and(|(_, engine)| engine.covers(&path)))
+                })
+                .collect();
+            Ok(Some(serde_json::to_value(covered).map_err(|e| e.to_string())?))
         }
         other => Err(format!("unknown command {other}")),
     }

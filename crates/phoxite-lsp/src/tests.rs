@@ -2081,7 +2081,7 @@ fn the_database_schema_joins_the_migrations() {
 
 #[test]
 fn capabilities_name_every_feature() {
-    let caps = crate::server::capabilities();
+    let caps = crate::server::capabilities(false);
     for key in [
         "completionProvider",
         "hoverProvider",
@@ -2606,5 +2606,34 @@ fn a_project_settings_file_is_laid_over_the_clients_settings() {
     std::fs::remove_file(&settings_file).unwrap();
     changed(&c, 3);
     c.diagnostics(&uri, has(1));
+    c.shutdown();
+}
+
+/// OpenIDEA widens a references search by opening the project files that mention the
+/// name and that the server may not analyse. Told which candidates the index holds, it
+/// opens none of those (`openidea.workspace.coveredFiles`, offered to OpenIDEA only:
+/// other clients register server commands as editor commands).
+#[test]
+fn openidea_is_told_which_candidate_files_the_index_covers() {
+    let commands = |caps: Value| -> Vec<String> {
+        caps["executeCommandProvider"]["commands"]
+            .as_array()
+            .unwrap()
+            .iter()
+            .map(|c| c.as_str().unwrap().to_owned())
+            .collect()
+    };
+    assert!(commands(crate::server::capabilities(true)).contains(&crate::commands::COVERED_FILES.to_owned()));
+    assert!(!commands(crate::server::capabilities(false)).contains(&crate::commands::COVERED_FILES.to_owned()));
+
+    let (_dir, root) = shop_project();
+    std::fs::write(root.join("notes.txt"), "Shop").unwrap();
+    let mut c = Client::start(&root);
+    let uri = |rel: &str| Url::from_file_path(root.join(rel)).unwrap();
+    let covered = c.request::<r::ExecuteCommand>(json!({
+        "command": crate::commands::COVERED_FILES,
+        "arguments": [[uri("src/Shop.php"), uri("src/Missing.php"), uri("notes.txt"), "file:///elsewhere/Other.php"]]
+    }));
+    assert_eq!(covered, json!([uri("src/Shop.php")]));
     c.shutdown();
 }
