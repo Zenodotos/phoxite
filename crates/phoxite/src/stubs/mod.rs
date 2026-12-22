@@ -53,6 +53,7 @@ use crate::summary::{
     Variance,
 };
 use crate::syntax::ParsedFile;
+use crate::syntax::stack::PARSER_THREAD_STACK;
 use rules::Rules;
 
 /// The phpstorm-stubs release in `stubs/phpstorm-stubs.zip`.
@@ -211,7 +212,10 @@ impl BundledStubs {
             std::thread::scope(|scope| {
                 scope
                     .spawn(|| {
-                        let pool = rayon::ThreadPoolBuilder::new().build().expect("a thread pool for the stubs");
+                        let pool = rayon::ThreadPoolBuilder::new()
+                            .stack_size(PARSER_THREAD_STACK)
+                            .build()
+                            .expect("a thread pool for the stubs");
                         pool.install(|| Self::load(ARCHIVE))
                     })
                     .join()

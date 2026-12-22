@@ -1863,7 +1863,7 @@ impl PhpEngine {
             return Ok(Some(self.open_summary(&document)));
         }
         match self.index() {
-            Some(index) => Ok(index.summary(path)?.map(Arc::new)),
+            Some(index) => index.shared_summary(path),
             None => Ok(None),
         }
     }

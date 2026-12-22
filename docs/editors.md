@@ -49,7 +49,8 @@ Two settings are for an editor's extension to send, under `editor`, and are neve
 from `phoxite.json`: `editor.exclude` (globs relative to the workspace folder that add to
 `exclude`; VS Code's `files.exclude`) and `editor.phpExtensions` (extensions read as PHP
 besides the built-in ones; VS Code's `files.associations`). Extensions are added for the
-life of the server.
+life of the server. Settings sent for everything without `editor` keep the last ones sent;
+send `editor.exclude` empty to exclude nothing.
 
 A document that is no file (`untitled:`) with the language id `php` is served as a new
 file of the first project; what the server says about it carries its own URI.

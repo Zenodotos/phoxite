@@ -291,6 +291,39 @@ fn identical_files_share_one_summary() {
 }
 
 #[test]
+fn a_summary_read_again_is_not_decoded_again() {
+    let p = Project::new(&[("a.php", POST), ("b.php", POST)]);
+    let index = PhpIndex::open(&p.cache()).unwrap();
+    index.sync(&p.files(), &token()).unwrap();
+    let first = index.shared_summary(&p.path("a.php")).unwrap().unwrap();
+    assert!(Arc::ptr_eq(&first, &index.shared_summary(&p.path("a.php")).unwrap().unwrap()));
+    assert!(Arc::ptr_eq(&first, &index.shared_summary(&p.path("b.php")).unwrap().unwrap()));
+
+    // A changed file has another summary, a removed one has none.
+    p.write("a.php", MODEL);
+    p.bump_mtime("a.php", 5);
+    index.update(&[p.path("a.php")], &[p.path("b.php")], &token()).unwrap();
+    let changed = index.shared_summary(&p.path("a.php")).unwrap().unwrap();
+    assert!(!Arc::ptr_eq(&first, &changed));
+    assert!(index.shared_summary(&p.path("b.php")).unwrap().is_none());
+}
+
+#[test]
+fn the_decoded_summaries_not_read_lately_are_dropped() {
+    let p = Project::new(&[("a.php", POST)]);
+    let index = PhpIndex::open(&p.cache()).unwrap();
+    index.sync(&p.files(), &token()).unwrap();
+    let summary = index.shared_summary(&p.path("a.php")).unwrap().unwrap();
+    let mut cache = SummaryCache::default();
+    // Each fills a generation of its own.
+    for i in 0..4 {
+        cache.insert([i; 32], summary.clone(), 2 << 20);
+        assert!(cache.get(&[0; 32]).is_some(), "read every time, so kept");
+    }
+    assert!(cache.get(&[1; 32]).is_none());
+}
+
+#[test]
 fn a_cancelled_build_stops_and_resumes() {
     let names: Vec<String> = (0..CHUNK + 10).map(|i| format!("C{i}.php")).collect();
     let texts: Vec<String> = (0..CHUNK + 10).map(|i| format!("<?php\nnamespace N;\nclass C{i} {{}}\n")).collect();

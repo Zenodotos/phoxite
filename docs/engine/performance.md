@@ -103,6 +103,23 @@ Monica's own code, 896 files, release build, i7-10875H (8 cores, 16 threads), `i
 
 The bench `php_laravel_real/inspect_code` measures 5.7 s. The rest of the slow-down at 16 threads comes from hyper-threading, since the machine has 8 cores.
 
+## Server CPU in VS Code (2026-12-22)
+
+A replay of what VS Code sends, on a PHP application of 13,624 files that was indexed already, showed three costs:
+
+- **Two scans at the start.** The client pushes the `phoxite` section without `editor`, so `editor.exclude` disappeared and came back with the `workspace/configuration` answer, and each change of the excludes rescans. `State::apply_settings` keeps the last `editor` when the settings have none.
+- **Stubs parsed on 2 MB stacks.** The pool that loads the bundled stubs had rayon's default stacks, the cause described in [Inspect Code scaling](#inspect-code-scaling-phase-94b). It now has `PARSER_THREAD_STACK`.
+- **Summaries decoded per use.** `PhpEngine::function` and `project_declaration` decoded the whole `FileSummary` of the declaring file each time, once per name in semantic tokens and again in the inspections. `PhpIndex::shared_summary` keeps those read last decoded, by content hash, in two generations of about 2 MB of encoded summaries each; semantic tokens look each name up once per request.
+
+Server CPU time, two runs each, release build without LTO, Windows x86_64:
+
+| Step                                                                   | Before        | After        |
+| ---------------------------------------------------------------------- | ------------- | ------------ |
+| Start, nothing changed                                                 | 6.8 / 7.9 s   | 3.1 / 3.2 s  |
+| Open a file of 25,700 lines                                            | 1.7 / 2.1 s   | 0.7 / 0.7 s  |
+| Type 12 characters in it, with tokens, hints and lenses asked for each | 11.1 / 11.9 s | 3.8 / 3.7 s  |
+| The same in a file of 1,700 lines                                      | 2.2 / 2.5 s   | 1.0 / 1.3 s  |
+
 ## Memory against Intelephense
 
 `cargo test -p phoxite --release --test memory -- --ignored --nocapture` (needs the corpora and `npm i -g intelephense`) indexes laravel/framework from an empty cache with both:

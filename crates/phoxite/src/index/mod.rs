@@ -45,6 +45,7 @@
 //! once the token is cancelled. Committed chunks stay valid, so a cancelled
 //! build resumes where it stopped.
 
+mod summaries;
 mod tables;
 #[cfg(test)]
 mod tests;
@@ -53,9 +54,11 @@ pub(crate) mod words;
 use std::collections::{HashMap, HashSet};
 use std::panic::{AssertUnwindSafe, catch_unwind};
 use std::path::{Path, PathBuf};
+use std::sync::Arc;
 use std::time::UNIX_EPOCH;
 
 use crate::base::{CancellationToken, IdeError, IdeResult};
+use parking_lot::Mutex;
 use rayon::prelude::*;
 use redb::backends::InMemoryBackend;
 use redb::{
@@ -66,6 +69,7 @@ use serde::{Deserialize, Serialize};
 use crate::names::NameKind;
 use crate::summary::{ClassKind, FileSummary, SCHEMA_VERSION};
 use crate::syntax::ParsedFile;
+use summaries::SummaryCache;
 use tables::*;
 pub use tables::{LARAVEL_FILES_KEY, MACRO_FILES_KEY, META_FILES_KEY, SYMFONY_FILES_KEY};
 pub use words::words;
@@ -155,6 +159,7 @@ pub struct IndexStats {
 pub struct PhpIndex {
     db: Database,
     persistent: bool,
+    decoded: Mutex<SummaryCache>,
 }
 
 impl PhpIndex {
@@ -163,7 +168,7 @@ impl PhpIndex {
     /// in memory.
     pub fn open(cache_dir: &Path) -> IdeResult<Self> {
         let db = match open_file(cache_dir) {
-            Some(db) => Self { db, persistent: true },
+            Some(db) => Self { db, persistent: true, decoded: Mutex::default() },
             None => return Self::in_memory(),
         };
         db.check_stamp()?;
@@ -173,7 +178,7 @@ impl PhpIndex {
     /// An index that is never written to disk.
     pub fn in_memory() -> IdeResult<Self> {
         let db = Database::builder().create_with_backend(InMemoryBackend::new()).map_err(internal)?;
-        let index = Self { db, persistent: false };
+        let index = Self { db, persistent: false, decoded: Mutex::default() };
         index.check_stamp()?;
         Ok(index)
     }
@@ -402,6 +407,22 @@ impl PhpIndex {
         let table = txn.open_table(SUMMARIES).map_err(internal)?;
         let Some(bytes) = table.get(record.hash).map_err(internal)? else { return Ok(None) };
         Ok(FileSummary::from_bytes(bytes.value()).ok())
+    }
+
+    /// [`summary`](Self::summary), shared: the ones read last are kept
+    /// decoded. A content hash names one summary, so they never go stale.
+    pub(crate) fn shared_summary(&self, path: &Path) -> IdeResult<Option<Arc<FileSummary>>> {
+        let Some(record) = self.record(path)? else { return Ok(None) };
+        if let Some(summary) = self.decoded.lock().get(&record.hash) {
+            return Ok(Some(summary));
+        }
+        let txn = self.db.begin_read().map_err(internal)?;
+        let table = txn.open_table(SUMMARIES).map_err(internal)?;
+        let Some(bytes) = table.get(record.hash).map_err(internal)? else { return Ok(None) };
+        let Ok(summary) = FileSummary::from_bytes(bytes.value()) else { return Ok(None) };
+        let summary = Arc::new(summary);
+        self.decoded.lock().insert(record.hash, summary.clone(), bytes.value().len());
+        Ok(Some(summary))
     }
 
     /// The declarations of a fully qualified name (with or without the

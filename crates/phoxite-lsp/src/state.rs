@@ -679,15 +679,27 @@ impl State {
     /// The client's settings, as it sent them: every workspace's settings
     /// are worked out again and passed to its engine. `rejected` names what
     /// didn't fit in what the settings came with (the initialization options).
+    /// A client that pushes its `phoxite` section alone leaves out `editor`,
+    /// what the editor's own settings say: the last known one stays, else the
+    /// excluded files would change, and the project be scanned, twice.
     pub fn apply_settings(&self, client: &Value, mut rejected: Vec<String>) {
-        let (settings, more) = Settings::from_json(client);
+        let mut client = client.clone();
+        let editor = {
+            let known = self.client_settings.read();
+            known.0.get("phoxite").unwrap_or(&known.0).get("editor").cloned()
+        };
+        let section = if client.get("phoxite").is_some() { &mut client["phoxite"] } else { &mut client };
+        if let (Some(section), Some(editor)) = (section.as_object_mut(), editor) {
+            section.entry("editor").or_insert(editor);
+        }
+        let (settings, more) = Settings::from_json(&client);
         rejected.extend(more);
         let analyzers = settings.analyzers.on_save;
         let database = settings.laravel.database != self.settings.read().laravel.database;
         // A file outside every workspace folder is shown as the client's settings say.
         let hints = settings.inlay_hints != self.settings.read().inlay_hints;
         *self.settings.write() = settings;
-        *self.client_settings.write() = (client.clone(), rejected);
+        *self.client_settings.write() = (client, rejected);
         if !analyzers {
             crate::analyzers::clear_all(self);
         }

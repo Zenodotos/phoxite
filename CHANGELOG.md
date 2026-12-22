@@ -1,5 +1,22 @@
 # Changelog
 
+## Unreleased
+
+- **Starting in VS Code scans the project once, not twice.** VS Code sends the `phoxite`
+  settings on their own right after the start, without the `files.exclude` the extension
+  had added to them. The server took the excludes for removed, scanned the project, and
+  scanned it again when it got them back. Settings sent without the editor's part now keep
+  the last one sent.
+- **Loading the bundled stubs costs less CPU.** They were parsed on threads with a small
+  stack, so each parse mapped and unmapped a 64 MB stack of its own. They are now parsed on
+  threads with a stack that size. With the change above, starting on an indexed project of
+  13,600 files costs the server less than half the CPU it did.
+- **Typing in a file that uses many functions costs less CPU.** To colour the names in a
+  file and to inspect it, the summary of the file declaring each function was read and
+  decoded from the index for every use. The summaries read last are now kept decoded, and
+  colouring looks each name up once. Typing in a file of 25,700 lines costs the server
+  about a third of the CPU it did.
+
 ## 0.16.3 — 2026-12-19
 
 - **Opening a file only to read it no longer drops every cache**

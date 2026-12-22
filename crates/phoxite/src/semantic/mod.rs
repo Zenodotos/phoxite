@@ -252,6 +252,7 @@ impl<'a> Tokens<'a, '_> {
 
     /// Class-like, function and constant names.
     fn names(&mut self, names: &FileNames) {
+        let mut exists: HashMap<(NameKind, String), bool> = HashMap::new();
         for name in names.names() {
             if name.kind == NameKind::Namespace {
                 continue;
@@ -260,7 +261,9 @@ impl<'a> Tokens<'a, '_> {
                 Resolution::Relative(_) => continue,
                 resolution => {
                     let candidates: Vec<&str> = resolution.candidates().collect();
-                    let declared = candidates.iter().find(|fqn| self.exists(name.kind, fqn));
+                    let declared = candidates.iter().find(|fqn| {
+                        *exists.entry((name.kind, fqn.to_string())).or_insert_with(|| self.exists(name.kind, fqn))
+                    });
                     match declared.or(candidates.first()) {
                         Some(fqn) => fqn.to_string(),
                         None => continue,

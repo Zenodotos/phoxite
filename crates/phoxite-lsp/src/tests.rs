@@ -2411,6 +2411,39 @@ class PageThing {}
     c.shutdown();
 }
 
+/// VS Code pushes the `phoxite` section alone, without the `editor` part its extension
+/// adds: what the editor hides stays hidden.
+#[test]
+fn settings_pushed_without_the_editors_part_keep_its_excludes() {
+    let dir = tempfile::tempdir().unwrap();
+    let root = dunce::canonicalize(dir.path()).unwrap();
+    for (folder, class) in [("src", "KeptThing"), ("legacy", "OldThing"), ("extra", "ExtraThing")] {
+        std::fs::create_dir_all(root.join(folder)).unwrap();
+        std::fs::write(root.join(folder).join("Thing.php"), format!("<?php\nclass {class} {{}}\n")).unwrap();
+    }
+    std::fs::write(root.join("composer.json"), "{}").unwrap();
+    let mut c = Client::start(&root);
+    c.wait_indexed();
+    let gone = |v: &Value| v.as_array().is_some_and(|a| a.is_empty());
+
+    c.notify::<n::DidChangeConfiguration>(json!({ "settings": { "editor": { "exclude": ["/legacy"] } } }));
+    c.call_until("workspace/symbol", json!({ "query": "OldThing" }), gone);
+
+    // The project is scanned with both excludes at once: when the new one is followed, the
+    // editor's would have been dropped too.
+    c.notify::<n::DidChangeConfiguration>(json!({ "settings": { "phoxite": { "exclude": ["/extra"] } } }));
+    c.call_until("workspace/symbol", json!({ "query": "ExtraThing" }), gone);
+    let old = c.request::<r::WorkspaceSymbolRequest>(json!({ "query": "OldThing" }));
+    assert!(gone(&old), "{old}");
+    let kept = c.request::<r::WorkspaceSymbolRequest>(json!({ "query": "KeptThing" }));
+    assert!(!gone(&kept));
+
+    // Sent empty, the editor's excludes are gone.
+    c.notify::<n::DidChangeConfiguration>(json!({ "settings": { "phoxite": { "editor": { "exclude": [] } } } }));
+    c.call_until("workspace/symbol", json!({ "query": "OldThing" }), |v| !gone(v));
+    c.shutdown();
+}
+
 /// Each folder of a workspace has the settings the client has for it, and a file of a
 /// Composer project that is none of the folders is read in its own project.
 #[test]
