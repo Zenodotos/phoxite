@@ -1,5 +1,12 @@
 # Changelog
 
+## Unreleased
+
+- **A closure's writes to a variable captured by reference count outside it.** After
+  `$x = null; DB::transaction(function () use (&$x) { $x = new Order(); });`, `$x` was
+  still `null`, so `return $x;` was reported as an incompatible return type. It is now
+  `?Order`: what it held, or what the closure stores in it.
+
 ## 0.16.3 — 2026-12-19
 
 - **Opening a file only to read it no longer drops every cache**

@@ -540,3 +540,40 @@ function build(): Plain
         ]
     );
 }
+
+/// `$x = null; run(function () use (&$x) { $x = …; }); return $x;`: the
+/// closure may have stored the value. Captured by value, it can't have.
+#[test]
+fn returns_of_variables_a_closure_writes_by_reference() {
+    let text = r#"<?php
+namespace App;
+
+use App\Model\Plain;
+
+final class Service
+{
+    public function byReference(): Plain
+    {
+        $new = null;
+        $this->run(function () use (&$new) { $new = $this->next(); });
+        return $new;
+    }
+
+    public function byValue(): Plain
+    {
+        $old = null;
+        $this->run(function () use ($old) { $old = $this->next(); });
+        return $old;
+    }
+
+    private function run(callable $callback): void { $callback(); }
+
+    private function next(): Plain { return new Plain(); }
+}
+"#;
+    let mut p = project(TypeCheckMode::Lenient);
+    assert_eq!(
+        found(&p.inspect(text), text),
+        [e(RETURN, "$old", "Return value is expected to be 'App\\Model\\Plain', 'null' returned")]
+    );
+}

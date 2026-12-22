@@ -20,7 +20,8 @@
 //! - `foreach` keys and values, `catch` variables, `global` and `static`
 //!   variables, `unset`;
 //! - closures' `use` captures and the whole enclosing scope of arrow
-//!   functions, at the point the function is created;
+//!   functions, at the point the function is created; what a closure stores
+//!   in a variable it captures by reference (`use (&$x)`) counts from there;
 //! - narrowing by conditions: `instanceof`, the `is_*` functions, `null`
 //!   comparisons, `isset`, `empty`, truthiness, `!`, `&&`/`||`, the ternary
 //!   and `assert()`; an early `return`/`throw`/`continue` leaves the other
@@ -37,10 +38,10 @@ use std::rc::Rc;
 use mago_span::HasSpan;
 use mago_syntax::cst::{
     Access, Argument, ArgumentList, ArrayElement, Assignment, Binary, BinaryOperator, Call, ClassLikeMemberSelector,
-    Construct, DirectVariable, DoWhile, Expression, For, ForBody, Foreach, ForeachBody, ForeachTarget, FunctionCall,
-    FunctionLikeParameterList, If, IfBody, Literal, Match, MatchArm, MethodBody, Namespace, NamespaceBody, Node,
-    PropertyHookBody, PropertyHookConcreteBody, Statement, StaticItem, Switch, SwitchBody, SwitchCase, Try,
-    UnaryPostfix, UnaryPrefix, UnaryPrefixOperator, Variable, While, WhileBody,
+    Closure, Construct, DirectVariable, DoWhile, Expression, For, ForBody, Foreach, ForeachBody, ForeachTarget,
+    FunctionCall, FunctionLikeParameterList, If, IfBody, Literal, Match, MatchArm, MethodBody, Namespace,
+    NamespaceBody, Node, PropertyHookBody, PropertyHookConcreteBody, Statement, StaticItem, Switch, SwitchBody,
+    SwitchCase, Try, UnaryPostfix, UnaryPrefix, UnaryPrefixOperator, Variable, While, WhileBody,
 };
 
 use super::{ExprTypes, Frame, MAX_SHAPE_FIELDS, TOP_LEVEL, falsy_removed, is_closure_value, shape_key};
@@ -111,6 +112,10 @@ pub struct Flow {
     /// bindings (`&$x`, `use (&$x)`, arguments to by-reference parameters)
     /// and arguments of calls whose signature isn't known.
     bindings: HashSet<u32>,
+    /// In a closure: the variables it captures by reference (`use (&$x)`),
+    /// each with the types it stores in them, generalised (it may run any
+    /// number of times); `None` when it only reads the variable.
+    shared: BTreeMap<Vec<u8>, Option<Type>>,
 }
 
 /// The variable completion puts at the caret (`$__ideProbe`): the flow keeps
@@ -312,7 +317,11 @@ impl<'t, 'a, 'r> Builder<'t, 'a, 'r> {
                     // Inside, a captured variable always exists (`null` when
                     // it didn't outside, which the `use` clause reports).
                     let state = state.map_or_else(|| VarState::defined(Type::Mixed), |s| VarState::defined(s.ty));
-                    self.env.vars.insert(name_of(&variable.variable).to_vec(), state);
+                    let name = name_of(&variable.variable).to_vec();
+                    if variable.ampersand.is_some() {
+                        self.flow.borrow_mut().shared.insert(name.clone(), None);
+                    }
+                    self.env.vars.insert(name, state);
                 }
                 self.parameters(&closure.parameter_list);
                 self.statements(closure.body.statements.iter());
@@ -385,8 +394,21 @@ impl<'t, 'a, 'r> Builder<'t, 'a, 'r> {
         if name == PROBE_VARIABLE {
             self.flow.borrow_mut().probes.insert(variable.span.start.offset, self.env.vars.clone());
         }
+        self.share(name, &state.ty);
         self.env.vars.insert(name.to_vec(), state.clone());
         self.flow.borrow_mut().writes.insert(variable.span.start.offset, state);
+    }
+
+    /// Records that `ty` is stored in `name`, when this scope is a closure
+    /// that captured it by reference.
+    fn share(&mut self, name: &[u8], ty: &Type) {
+        if let Some(stored) = self.flow.borrow_mut().shared.get_mut(name) {
+            let ty = generalized(ty);
+            *stored = Some(match stored.take() {
+                Some(before) => capped(Type::union([before, ty])),
+                None => ty,
+            });
+        }
     }
 
     fn dynamic(&mut self) {
@@ -880,6 +902,9 @@ impl<'t, 'a, 'r> Builder<'t, 'a, 'r> {
                     captured.insert(name.to_vec(), self.env.get(name));
                 }
                 self.created(closure.span().start.offset, closure.span().end.offset, captured);
+                if closure.use_clause.iter().any(|clause| clause.variables.iter().any(|v| v.ampersand.is_some())) {
+                    self.shared_writes(closure);
+                }
             }
             Expression::ArrowFunction(arrow) => {
                 let span = arrow.span();
@@ -1001,6 +1026,22 @@ impl<'t, 'a, 'r> Builder<'t, 'a, 'r> {
             Variable::Nested(nested) => {
                 self.dynamic();
                 self.variable(nested.variable);
+            }
+        }
+    }
+
+    /// `closure` may run any time from here on: a variable it captures by
+    /// reference holds what it held, or what the closure stores in it.
+    fn shared_writes(&mut self, closure: &'a Closure<'a>) {
+        let mut frames = self.frames.to_vec();
+        frames.push(Frame::Closure(closure));
+        let shared = self.types.flow_cell(&frames).borrow().shared.clone();
+        for (name, stored) in shared {
+            let Some(stored) = stored else { continue };
+            // A closure around this one may have captured it as well.
+            self.share(&name, &stored);
+            if let Some(state) = self.env.vars.get_mut(&name) {
+                state.ty = capped(Type::union([state.ty.clone(), stored]));
             }
         }
     }

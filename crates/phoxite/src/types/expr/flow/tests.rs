@@ -543,3 +543,33 @@ fn this_in_anonymous_classes() {
         ("class K { public Book $b; public function f() { return $this->b/*|*/; } }", r"Lib\Book"),
     ]);
 }
+
+/// What a closure stores in a variable captured by reference may be there
+/// once the closure exists.
+#[test]
+fn closures_write_what_they_capture_by_reference() {
+    check(&[
+        ("$x = null;\nrun(function () use (&$x) { $x = new Book; });\n$x/*|*/;", r"?Lib\Book"),
+        (
+            "$x = null;\n$f = function () use (&$x) { if ($c) { $x = new Book; return; } $x = 'a'; };\n$x/*|*/;",
+            r"null|Lib\Book|string",
+        ),
+        // It may run more than once.
+        ("$n = 0;\nrun(function () use (&$n) { $n++; });\n$n/*|*/;", "int"),
+        // Through a closure in the closure.
+        (
+            "$x = null;\nrun(function () use (&$x) { run(function () use (&$x) { $x = new Book; }); });\n$x/*|*/;",
+            r"?Lib\Book",
+        ),
+        (
+            "$x = null;\nforeach ($rows as $row) { run(function () use (&$x) { $x = new Book; }); }\n$x/*|*/;",
+            r"?Lib\Book",
+        ),
+        // Assigned again afterwards.
+        ("$x = null;\nrun(function () use (&$x) { $x = new Book; });\n$x = 1;\n$x/*|*/;", "int"),
+        // By value, or only read: nothing changes out here.
+        ("$x = null;\nrun(function () use ($x) { $x = new Book; });\n$x/*|*/;", "null"),
+        ("$x = null;\nrun(function () use (&$x) { echo $x; });\n$x/*|*/;", "null"),
+        ("$x = null;\nrun(function () { $x = new Book; });\n$x/*|*/;", "null"),
+    ]);
+}
