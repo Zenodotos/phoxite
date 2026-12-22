@@ -82,9 +82,10 @@ batch bumps it.
 
 Variable types come from the flow graph of the enclosing function: assignments,
 narrowing (`instanceof`, `is_*`, null and `false` checks, `assert`, `match
-(true)`, `@phpstan-assert`), inline `@var`, by-reference arguments, and closure
-parameters typed from the callable they're passed to. The same `ExprTypes` is
-shared by every inspection of one run.
+(true)`, `@phpstan-assert`), inline `@var`, by-reference arguments, what a closure
+stores in a variable it captures by reference, and closure parameters typed
+from the callable they're passed to. The same `ExprTypes` is shared by every
+inspection of one run.
 
 ### Type providers
 

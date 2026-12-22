@@ -16,6 +16,10 @@
   decoded from the index for every use. The summaries read last are now kept decoded, and
   colouring looks each name up once. Typing in a file of 25,700 lines costs the server
   about a third of the CPU it did.
+- **A closure's writes to a variable captured by reference count outside it.** After
+  `$x = null; DB::transaction(function () use (&$x) { $x = new Order(); });`, `$x` was
+  still `null`, so `return $x;` was reported as an incompatible return type. It is now
+  `?Order`: what it held, or what the closure stores in it.
 
 ## 0.16.3 — 2026-12-19
 
